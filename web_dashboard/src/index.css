@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    @apply bg-thf-surface text-slate-900;
+  }
+}
+
+@layer components {
+  .thf-card {
+    @apply rounded-xl border border-slate-200 bg-white shadow-sm;
+  }
+  .thf-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-thf-blue px-4 py-2 text-sm font-medium text-white transition hover:bg-thf-blue-dark disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .thf-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .thf-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .thf-btn-success {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .thf-input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-thf-blue focus:outline-none focus:ring-2 focus:ring-thf-blue/20 disabled:bg-slate-100;
+  }
+  .thf-label {
+    @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600;
+  }
+  .thf-th {
+    @apply whitespace-nowrap border-b border-slate-200 bg-slate-50 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-600;
+  }
+  .thf-td {
+    @apply whitespace-nowrap border-b border-slate-100 px-4 py-3 text-sm text-slate-700;
+  }
+}
