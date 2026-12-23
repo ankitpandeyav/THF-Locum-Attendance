@@ -1,15 +1,14 @@
-name: CI — Web, Flutter & Android APK
+name: THF CI & Builds
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
-  workflow_dispatch:
+    branches: [main]
 
 jobs:
-  web-dashboard:
-    name: Build & Test Web Dashboard
+  web_dashboard:
+    name: Web Dashboard (Typecheck, Test, Build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -18,8 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: 22
+          cache: npm
           cache-dependency-path: web_dashboard/package-lock.json
       - run: npm ci
       - run: npm run typecheck
@@ -29,37 +28,31 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
 
-  flutter-android:
-    name: Test Flutter & Build Android APK
+  flutter_mobile:
+    name: Flutter App (Test & Android APK)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: mobile_app
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
-          channel: "stable"
-          cache: true
-      - name: Generate Android/iOS platform files if missing
-        run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android,ios --org org.thf .
-          fi
+          flutter-version: "3.27.x"
+          channel: stable
       - run: flutter pub get
       - run: flutter test
-      - name: Build Release APK (for pilot testing)
-        if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
+      - name: Generate Android/iOS platform files if missing
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android . --org org.thf
+          fi
+      - name: Build release APK
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}"
       - uses: actions/upload-artifact@v4
-        if: ${{ success() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
         with:
           name: thf-locum-attendance-apk
           path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
