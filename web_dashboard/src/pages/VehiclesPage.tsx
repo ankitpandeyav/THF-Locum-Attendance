@@ -65,8 +65,13 @@ export function VehiclesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("mmu_vehicles").delete().eq("id", id);
+      const { data, error } = await supabase.from("mmu_vehicles").delete().eq("id", id).select("id");
       if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error(
+          "Delete blocked by database permissions (0 rows deleted). Run migration 0005 in Supabase SQL Editor and ensure you are signed in as Super Admin / Admin.",
+        );
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["mmu-vehicles"] });
