@@ -35,4 +35,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Netlify local state
+.netlify/
 *.tsbuildinfo
