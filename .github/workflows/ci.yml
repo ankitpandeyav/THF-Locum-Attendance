@@ -46,12 +46,16 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter test
-      - name: Build release APK
+      - name: Build slim split-per-abi release APK (arm64-v8a ~20 MB)
         run: |
-          flutter build apk --release \
+          flutter build apk --release --split-per-abi \
             --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: thf-locum-attendance-apk
-          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+          name: thf-locum-attendance-apk-arm64
+          path: mobile_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thf-locum-attendance-apk-armeabi-v7a
+          path: mobile_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk

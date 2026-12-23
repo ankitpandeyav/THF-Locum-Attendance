@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 import { Modal } from "@/components/Modal";
@@ -12,7 +12,9 @@ export function VehiclesPage() {
   const isAdmin = hasRole("super_admin", "admin");
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<MmuVehicle | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [form, setForm] = useState({
     vehicle_code: "",
     registration_number: "",
@@ -55,7 +57,22 @@ export function VehiclesPage() {
       qc.invalidateQueries({ queryKey: ["mmu-vehicles"] });
       setOpen(false);
       setErr(null);
+      setMsg("MMU Vehicle added successfully.");
       setForm({ vehicle_code: "", registration_number: "", project_id: "", district_id: "", status: "active" });
+    },
+    onError: (e: Error) => setErr(e.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("mmu_vehicles").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["mmu-vehicles"] });
+      setMsg(`Deleted vehicle ${deleteTarget?.registration_number ?? ""}.`);
+      setDeleteTarget(null);
+      setErr(null);
     },
     onError: (e: Error) => setErr(e.message),
   });
@@ -68,12 +85,15 @@ export function VehiclesPage() {
           <p className="text-sm text-slate-500">Flexible Mobile Medical Unit fleet — dynamically linked per daily assignment</p>
         </div>
         {isAdmin && (
-          <button type="button" className="thf-btn-primary" onClick={() => setOpen(true)}>
+          <button type="button" className="thf-btn-primary" onClick={() => { setOpen(true); setErr(null); }}>
             <Plus className="h-4 w-4" />
             Add Vehicle
           </button>
         )}
       </div>
+
+      {msg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800">{msg}</div>}
+      {err && !open && !deleteTarget && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{err}</div>}
 
       <div className="thf-card overflow-x-auto">
         {isLoading ? (
@@ -87,6 +107,7 @@ export function VehiclesPage() {
                 <th className="thf-th">Project</th>
                 <th className="thf-th">District</th>
                 <th className="thf-th">Status</th>
+                {isAdmin && <th className="thf-th">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -97,6 +118,18 @@ export function VehiclesPage() {
                   <td className="thf-td">{projects.find((p) => p.id === v.project_id)?.project_name ?? "—"}</td>
                   <td className="thf-td">{districts.find((d) => d.id === v.district_id)?.location_name ?? "—"}</td>
                   <td className="thf-td"><StatusBadge status={v.status} /></td>
+                  {isAdmin && (
+                    <td className="thf-td">
+                      <button
+                        type="button"
+                        title="Delete vehicle"
+                        onClick={() => { setDeleteTarget(v); setErr(null); }}
+                        className="rounded-md border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -136,6 +169,21 @@ export function VehiclesPage() {
             <button type="submit" className="thf-btn-primary" disabled={createMutation.isPending}>Save Vehicle</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={`Delete Vehicle — ${deleteTarget?.registration_number}`}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">
+            Are you sure you want to permanently delete <strong>{deleteTarget?.registration_number}</strong>?
+          </p>
+          {err && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-medium text-red-700">{err}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="thf-btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button type="button" className="thf-btn-danger" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}>
+              {deleteMutation.isPending ? "Deleting…" : "Delete Vehicle"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

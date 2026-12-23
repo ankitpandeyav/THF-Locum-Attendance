@@ -9,13 +9,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../core/geo_utils.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../providers/app_providers.dart';
 
-/// Live front-camera selfie capture + GPS + accuracy + online/offline submission.
-/// Gallery images are NEVER permitted.
+/// Live front-camera selfie capture + automatic GPS Lat/Long + online/offline submission.
+/// Gallery images are NEVER permitted. No 200 m geofence restriction.
 class ClockAttendanceScreen extends ConsumerStatefulWidget {
   final String eventType; // 'clock_in' | 'clock_out'
   final String assignmentId;
@@ -29,7 +28,7 @@ class ClockAttendanceScreen extends ConsumerStatefulWidget {
     required this.assignmentId,
     this.villageLat,
     this.villageLng,
-    this.geofenceRadiusM = 200,
+    this.geofenceRadiusM = 0,
   });
 
   @override
@@ -41,7 +40,6 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
   bool _initializing = true;
   bool _submitting = false;
   Position? _position;
-  double? _distanceMeters;
   String? _statusMessage;
 
   @override
@@ -75,26 +73,16 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
       granted = await Geolocator.requestPermission();
     }
     if (granted == LocationPermission.denied || granted == LocationPermission.deniedForever) {
-      setState(() => _statusMessage = 'GPS permission denied — event will be flagged for review.');
+      setState(() => _statusMessage = 'GPS permission denied — location will be marked unavailable.');
       return;
     }
 
     final pos = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
     );
-    double? dist;
-    if (widget.villageLat != null && widget.villageLng != null) {
-      dist = GeoUtils.haversineMeters(
-        widget.villageLat!,
-        widget.villageLng!,
-        pos.latitude,
-        pos.longitude,
-      );
+    if (mounted) {
+      setState(() => _position = pos);
     }
-    setState(() {
-      _position = pos;
-      _distanceMeters = dist;
-    });
   }
 
   Future<void> _captureAndSubmit() async {
@@ -111,7 +99,6 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
       final identity = await ref.read(deviceServiceProvider).getIdentity();
       final shot = await _cameraController!.takePicture();
 
-      // Persist selfie locally inside app documents folder (retained until server confirms sync)
       final docsDir = await getApplicationDocumentsDirectory();
       final eventUuid = const Uuid().v4();
       final savedPath = p.join(docsDir.path, 'selfies', '${widget.eventType}_$eventUuid.jpg');
@@ -141,7 +128,6 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
             event: event,
             isOfflineSubmission: false,
           );
-          // Delete local copy only after server confirms success
           final localFile = File(savedPath);
           if (await localFile.exists()) await localFile.delete();
           if (!mounted) return;
@@ -184,11 +170,7 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
   @override
   Widget build(BuildContext context) {
     final isClockIn = widget.eventType == 'clock_in';
-    final gpsClass = GeoUtils.classifyGps(
-      distanceMeters: _distanceMeters,
-      accuracyMeters: _position?.accuracy,
-      geofenceRadius: widget.geofenceRadiusM.toDouble(),
-    );
+    final hasGps = _position != null;
 
     return Scaffold(
       appBar: AppBar(title: Text(isClockIn ? 'Clock IN — Live Selfie' : 'Clock OUT — Live Selfie')),
@@ -212,24 +194,24 @@ class _ClockAttendanceScreenState extends ConsumerState<ClockAttendanceScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            _position == null
-                                ? 'GPS: Unavailable'
-                                : 'GPS Accuracy: ${_position!.accuracy.toStringAsFixed(0)} m',
+                            hasGps
+                                ? 'Lat: ${_position!.latitude.toStringAsFixed(5)}, Lng: ${_position!.longitude.toStringAsFixed(5)}'
+                                : 'GPS: Capturing…',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                           ),
                           Chip(
                             label: Text(
-                              gpsClass.toUpperCase().replaceAll('_', ' '),
+                              hasGps ? 'GPS CAPTURED' : 'NO GPS',
                               style: const TextStyle(fontSize: 10, color: Colors.white),
                             ),
-                            backgroundColor: gpsClass == 'valid' ? ThfColors.success : ThfColors.warning,
+                            backgroundColor: hasGps ? ThfColors.success : ThfColors.warning,
                           ),
                         ],
                       ),
-                      if (_distanceMeters != null)
+                      if (hasGps)
                         Text(
-                          'Distance from village: ${_distanceMeters!.toStringAsFixed(0)} m (radius ${widget.geofenceRadiusM} m)',
-                          style: const TextStyle(fontSize: 12, color: ThfColors.textSecondary),
+                          'Accuracy: ±${_position!.accuracy.toStringAsFixed(0)} m (auto-attached to attendance report)',
+                          style: const TextStyle(fontSize: 11, color: ThfColors.textSecondary),
                         ),
                       if (_statusMessage != null) ...[
                         const SizedBox(height: 6),

@@ -59,6 +59,12 @@ function dailyColumns() {
     { header: "IN Time", key: "in_time" },
     { header: "OUT Time", key: "out_time" },
     { header: "Working Hours", key: "working_hours" },
+    { header: "IN Latitude", key: "in_lat" },
+    { header: "IN Longitude", key: "in_lng" },
+    { header: "OUT Latitude", key: "out_lat" },
+    { header: "OUT Longitude", key: "out_lng" },
+    { header: "IN Selfie URL", key: "in_selfie" },
+    { header: "OUT Selfie URL", key: "out_selfie" },
     { header: "GPS Status", key: "gps_status" },
     { header: "Attendance Status", key: "attendance_status" },
     { header: "Correction Status", key: "correction_status" },
@@ -68,7 +74,9 @@ function dailyColumns() {
 function toDailyRow(
   row: AttendanceReportRow,
   correctionsByAssignment: Map<string, AttendanceCorrection[]>,
+  signedSelfies: Record<string, { inUrl?: string; outUrl?: string }>,
 ) {
+  const urls = signedSelfies[row.attendance_id] ?? {};
   return {
     locum_id: row.locum_id,
     staff_name: row.staff_name,
@@ -81,6 +89,12 @@ function toDailyRow(
     in_time: formatTime(row.effective_in_at),
     out_time: formatTime(row.effective_out_at),
     working_hours: row.working_hours ?? 0,
+    in_lat: row.original_in_lat ?? "—",
+    in_lng: row.original_in_lng ?? "—",
+    out_lat: row.original_out_lat ?? "—",
+    out_lng: row.original_out_lng ?? "—",
+    in_selfie: urls.inUrl ?? "—",
+    out_selfie: urls.outUrl ?? "—",
     gps_status: row.original_in_gps_status ?? "unavailable",
     attendance_status: row.attendance_status.toUpperCase(),
     correction_status: correctionStatusForRow(row, correctionsByAssignment),
@@ -93,8 +107,9 @@ export async function exportIndividualLocumReport(params: {
   rows: AttendanceReportRow[];
   corrections: AttendanceCorrection[];
   locumIdLabel: string;
+  signedSelfies?: Record<string, { inUrl?: string; outUrl?: string }>;
 }) {
-  const { month, year, rows, corrections, locumIdLabel } = params;
+  const { month, year, rows, corrections, locumIdLabel, signedSelfies = {} } = params;
   const wb = new ExcelJS.Workbook();
   wb.creator = "The Hans Foundation — THF Locum Attendance";
   wb.created = new Date();
@@ -125,6 +140,7 @@ export async function exportIndividualLocumReport(params: {
     { metric: "Exception Records", value: exceptionRows.length },
     { metric: "Pending Corrections (Excluded from Approved)", value: corrections.filter((c) => c.status === "pending").length },
     { metric: "Rejected Corrections (Excluded from Approved)", value: corrections.filter((c) => c.status === "rejected").length },
+    { metric: "Selfie Link Expiry", value: "Signed URLs valid for 7 days" },
     { metric: "Generated At", value: new Date().toISOString() },
   ]);
   styleHeaderRow(summarySheet);
@@ -132,7 +148,7 @@ export async function exportIndividualLocumReport(params: {
 
   const dailySheet = wb.addWorksheet("Daily Attendance");
   dailySheet.columns = dailyColumns();
-  dailySheet.addRows(rows.map((r) => toDailyRow(r, correctionsByAssignment)));
+  dailySheet.addRows(rows.map((r) => toDailyRow(r, correctionsByAssignment, signedSelfies)));
   styleHeaderRow(dailySheet);
   autoFitColumns(dailySheet);
 
@@ -167,9 +183,10 @@ export async function exportIndividualLocumReport(params: {
   const excSheet = wb.addWorksheet("Exceptions");
   excSheet.columns = [
     { header: "Attendance Date", key: "attendance_date" },
-    { header: "GPS Status (IN)", key: "in_gps" },
-    { header: "Distance IN (m)", key: "in_dist" },
-    { header: "GPS Status (OUT)", key: "out_gps" },
+    { header: "IN Lat", key: "in_lat" },
+    { header: "IN Lng", key: "in_lng" },
+    { header: "OUT Lat", key: "out_lat" },
+    { header: "OUT Lng", key: "out_lng" },
     { header: "Offline", key: "offline" },
     { header: "Exception Reasons", key: "reasons" },
     { header: "Review Remarks", key: "remarks" },
@@ -177,9 +194,10 @@ export async function exportIndividualLocumReport(params: {
   excSheet.addRows(
     exceptionRows.map((r) => ({
       attendance_date: formatDate(r.attendance_date),
-      in_gps: r.original_in_gps_status ?? "—",
-      in_dist: r.original_in_distance_m ?? "—",
-      out_gps: r.original_out_gps_status ?? "—",
+      in_lat: r.original_in_lat ?? "—",
+      in_lng: r.original_in_lng ?? "—",
+      out_lat: r.original_out_lat ?? "—",
+      out_lng: r.original_out_lng ?? "—",
       offline: r.is_offline_submitted ? "Yes" : "No",
       reasons: (r.exception_reasons ?? []).join(", "),
       remarks: r.review_remarks ?? "—",
@@ -200,8 +218,9 @@ export async function exportConsolidatedProjectReport(params: {
   projectLabel: string;
   rows: AttendanceReportRow[];
   corrections: AttendanceCorrection[];
+  signedSelfies?: Record<string, { inUrl?: string; outUrl?: string }>;
 }) {
-  const { month, year, projectLabel, rows, corrections } = params;
+  const { month, year, projectLabel, rows, corrections, signedSelfies = {} } = params;
   const wb = new ExcelJS.Workbook();
   wb.creator = "The Hans Foundation — THF Locum Attendance";
   wb.created = new Date();
@@ -237,6 +256,7 @@ export async function exportConsolidatedProjectReport(params: {
       value: Number(approvedRows.reduce((s, r) => s + Number(r.working_hours ?? 0), 0).toFixed(2)),
     },
     { metric: "Pending Corrections (NOT counted as approved)", value: corrections.filter((c) => c.status === "pending").length },
+    { metric: "Selfie Link Expiry", value: "Signed URLs valid for 7 days" },
     { metric: "Generated At", value: new Date().toISOString() },
   ]);
   styleHeaderRow(pSummary);
@@ -288,7 +308,7 @@ export async function exportConsolidatedProjectReport(params: {
 
   const dailySheet = wb.addWorksheet("Daily Attendance");
   dailySheet.columns = dailyColumns();
-  dailySheet.addRows(rows.map((r) => toDailyRow(r, correctionsByAssignment)));
+  dailySheet.addRows(rows.map((r) => toDailyRow(r, correctionsByAssignment, signedSelfies)));
   styleHeaderRow(dailySheet);
   autoFitColumns(dailySheet);
 
@@ -314,36 +334,30 @@ export async function exportConsolidatedProjectReport(params: {
   styleHeaderRow(corrSheet);
   autoFitColumns(corrSheet);
 
-  const gpsSheet = wb.addWorksheet("GPS Exceptions");
+  const gpsSheet = wb.addWorksheet("GPS Coordinates Log");
   gpsSheet.columns = [
     { header: "Locum ID", key: "locum_id" },
     { header: "Staff Name", key: "staff_name" },
     { header: "Date", key: "date" },
     { header: "Village", key: "village" },
-    { header: "IN GPS Status", key: "in_gps" },
-    { header: "IN Distance (m)", key: "in_dist" },
-    { header: "OUT GPS Status", key: "out_gps" },
-    { header: "OUT Distance (m)", key: "out_dist" },
-    { header: "Reasons", key: "reasons" },
+    { header: "IN Latitude", key: "in_lat" },
+    { header: "IN Longitude", key: "in_lng" },
+    { header: "OUT Latitude", key: "out_lat" },
+    { header: "OUT Longitude", key: "out_lng" },
+    { header: "GPS Status", key: "gps_status" },
   ];
   gpsSheet.addRows(
-    rows
-      .filter(
-        (r) =>
-          (r.original_in_gps_status && r.original_in_gps_status !== "valid") ||
-          (r.original_out_gps_status && r.original_out_gps_status !== "valid"),
-      )
-      .map((r) => ({
-        locum_id: r.locum_id,
-        staff_name: r.staff_name,
-        date: formatDate(r.attendance_date),
-        village: r.village_name ?? "—",
-        in_gps: r.original_in_gps_status ?? "—",
-        in_dist: r.original_in_distance_m ?? "—",
-        out_gps: r.original_out_gps_status ?? "—",
-        out_dist: r.original_out_distance_m ?? "—",
-        reasons: (r.exception_reasons ?? []).join(", "),
-      })),
+    rows.map((r) => ({
+      locum_id: r.locum_id,
+      staff_name: r.staff_name,
+      date: formatDate(r.attendance_date),
+      village: r.village_name ?? "—",
+      in_lat: r.original_in_lat ?? "—",
+      in_lng: r.original_in_lng ?? "—",
+      out_lat: r.original_out_lat ?? "—",
+      out_lng: r.original_out_lng ?? "—",
+      gps_status: r.original_in_gps_status ?? "unavailable",
+    })),
   );
   styleHeaderRow(gpsSheet);
   autoFitColumns(gpsSheet);

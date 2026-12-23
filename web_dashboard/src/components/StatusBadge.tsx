@@ -7,6 +7,7 @@ const STATUS_STYLES: Record<string, string> = {
   published: "bg-blue-50 text-blue-700 ring-blue-600/20",
   completed: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
   valid: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+  captured: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
   in_progress: "bg-sky-50 text-sky-700 ring-sky-600/20",
   pending: "bg-amber-50 text-amber-700 ring-amber-600/20",
   exception: "bg-amber-50 text-amber-700 ring-amber-600/20",

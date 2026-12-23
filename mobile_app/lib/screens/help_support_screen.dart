@@ -13,8 +13,8 @@ class HelpSupportScreen extends StatelessWidget {
           Card(
             child: ListTile(
               leading: Icon(Icons.gps_fixed),
-              title: Text('GPS Outside Geofence?'),
-              subtitle: Text('Stand in an open area near your assigned MMU village. If rural GPS remains weak, your attendance is safely recorded as an exception for PM review.'),
+              title: Text('GPS Location Capture'),
+              subtitle: Text('GPS latitude and longitude are captured automatically when you mark Clock IN and Clock OUT and shown only inside attendance reports.'),
             ),
           ),
           Card(

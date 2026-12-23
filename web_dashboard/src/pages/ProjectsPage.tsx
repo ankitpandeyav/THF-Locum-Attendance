@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 import { Modal } from "@/components/Modal";
@@ -14,7 +14,9 @@ export function ProjectsPage() {
   const isAdmin = hasRole("super_admin", "admin");
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [form, setForm] = useState({
     project_code: "",
     project_name: "",
@@ -67,8 +69,28 @@ export function ProjectsPage() {
       setOpen(false);
       setForm({ project_code: "", project_name: "", description: "", district_id: "", project_manager_user_id: "", status: "active" });
       setFormError(null);
+      setActionMsg("Project created successfully.");
     },
     onError: (err: Error) => setFormError(err.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("projects").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      setActionMsg(`Deleted project ${deleteTarget?.project_code ?? ""}.`);
+      setDeleteTarget(null);
+      setFormError(null);
+    },
+    onError: (err: Error) =>
+      setFormError(
+        err.message.includes("foreign key") || err.message.includes("violates")
+          ? "Cannot delete this project because assignments or attendance records are linked to it."
+          : err.message,
+      ),
   });
 
   return (
@@ -79,12 +101,15 @@ export function ProjectsPage() {
           <p className="text-sm text-slate-500">Manage THF projects, assigned districts, and Project Managers</p>
         </div>
         {isAdmin && (
-          <button type="button" className="thf-btn-primary" onClick={() => setOpen(true)}>
+          <button type="button" className="thf-btn-primary" onClick={() => { setOpen(true); setFormError(null); }}>
             <Plus className="h-4 w-4" />
             New Project
           </button>
         )}
       </div>
+
+      {actionMsg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800">{actionMsg}</div>}
+      {formError && !open && !deleteTarget && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{formError}</div>}
 
       <div className="thf-card overflow-hidden">
         {isLoading ? (
@@ -101,6 +126,7 @@ export function ProjectsPage() {
                   <th className="thf-th">District</th>
                   <th className="thf-th">Status</th>
                   <th className="thf-th">Created</th>
+                  {isAdmin && <th className="thf-th">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -113,6 +139,18 @@ export function ProjectsPage() {
                       <td className="thf-td">{dist?.location_name ?? "—"}</td>
                       <td className="thf-td"><StatusBadge status={p.status} /></td>
                       <td className="thf-td">{formatDate(p.created_at)}</td>
+                      {isAdmin && (
+                        <td className="thf-td">
+                          <button
+                            type="button"
+                            title="Delete project"
+                            onClick={() => { setDeleteTarget(p); setFormError(null); }}
+                            className="rounded-md border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -123,14 +161,7 @@ export function ProjectsPage() {
       </div>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Create Project">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setFormError(null);
-            saveMutation.mutate();
-          }}
-          className="space-y-4"
-        >
+        <form onSubmit={(e) => { e.preventDefault(); setFormError(null); saveMutation.mutate(); }} className="space-y-4">
           <div>
             <label className="thf-label">Project Code</label>
             <input className="thf-input" placeholder="THF-PRJ-01" value={form.project_code} onChange={(e) => setForm({ ...form, project_code: e.target.value })} required />
@@ -169,6 +200,21 @@ export function ProjectsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={`Delete Project — ${deleteTarget?.project_code}`}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">
+            Are you sure you want to permanently delete <strong>{deleteTarget?.project_name}</strong>? This action cannot be undone.
+          </p>
+          {formError && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-medium text-red-700">{formError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="thf-btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button type="button" className="thf-btn-danger" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}>
+              {deleteMutation.isPending ? "Deleting…" : "Delete Project"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

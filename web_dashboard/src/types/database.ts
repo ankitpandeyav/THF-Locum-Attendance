@@ -123,10 +123,16 @@ export interface AttendanceReportRow {
   effective_out_at: string | null;
   working_minutes: number | null;
   working_hours: number | null;
+  original_in_lat: number | null;
+  original_in_lng: number | null;
+  original_in_selfie_path: string | null;
   original_in_gps_status: string | null;
+  original_out_lat: number | null;
+  original_out_lng: number | null;
+  original_out_selfie_path: string | null;
   original_out_gps_status: string | null;
-  original_in_distance_m: number | null;
-  original_out_distance_m: number | null;
+  original_in_distance_m?: number | null;
+  original_out_distance_m?: number | null;
   attendance_status: "in_progress" | "approved" | "exception" | "rejected" | "corrected";
   approval_mode: string | null;
   is_offline_submitted: boolean;

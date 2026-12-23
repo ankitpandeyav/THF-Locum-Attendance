@@ -3,10 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, FileSpreadsheet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
-import {
-  exportConsolidatedProjectReport,
-  exportIndividualLocumReport,
-} from "@/services/excelReports";
 import { monthName } from "@/utils/format";
 import type {
   AttendanceCorrection,
@@ -78,6 +74,29 @@ export function ReportsPage() {
     };
   }
 
+  async function buildSignedSelfieMap(rows: AttendanceReportRow[]) {
+    const map: Record<string, { inUrl?: string; outUrl?: string }> = {};
+    await Promise.all(
+      rows.map(async (r) => {
+        const entry: { inUrl?: string; outUrl?: string } = {};
+        if (r.original_in_selfie_path) {
+          const { data } = await supabase.storage
+            .from("attendance-selfies")
+            .createSignedUrl(r.original_in_selfie_path, 60 * 60 * 24 * 7);
+          if (data?.signedUrl) entry.inUrl = data.signedUrl;
+        }
+        if (r.original_out_selfie_path) {
+          const { data } = await supabase.storage
+            .from("attendance-selfies")
+            .createSignedUrl(r.original_out_selfie_path, 60 * 60 * 24 * 7);
+          if (data?.signedUrl) entry.outUrl = data.signedUrl;
+        }
+        map[r.attendance_id] = entry;
+      }),
+    );
+    return map;
+  }
+
   async function handleExportIndividual() {
     if (!staffId) {
       setErr("Please select a specific Locum Staff member for the Individual Locum Report.");
@@ -87,7 +106,11 @@ export function ReportsPage() {
     setErr(null);
     setMsg(null);
     try {
-      const { rows, corrections } = await fetchPeriodData();
+      const [{ rows, corrections }, { exportIndividualLocumReport }] = await Promise.all([
+        fetchPeriodData(),
+        import("@/services/excelReports"),
+      ]);
+      const signedSelfies = await buildSignedSelfieMap(rows);
       const target = staffList.find((s) => s.id === staffId);
       const { fileName, rowCount } = await exportIndividualLocumReport({
         month,
@@ -95,6 +118,7 @@ export function ReportsPage() {
         rows,
         corrections,
         locumIdLabel: target?.locum_id ?? "LOCUM",
+        signedSelfies,
       });
       await supabase.from("report_exports").insert({
         requested_by: user?.id,
@@ -118,7 +142,11 @@ export function ReportsPage() {
     setErr(null);
     setMsg(null);
     try {
-      const { rows, corrections } = await fetchPeriodData();
+      const [{ rows, corrections }, { exportConsolidatedProjectReport }] = await Promise.all([
+        fetchPeriodData(),
+        import("@/services/excelReports"),
+      ]);
+      const signedSelfies = await buildSignedSelfieMap(rows);
       const projectLabel = projects.find((p) => p.id === projectId)?.project_name ?? "All Authorized Projects";
       const { fileName, rowCount } = await exportConsolidatedProjectReport({
         month,
@@ -126,6 +154,7 @@ export function ReportsPage() {
         projectLabel,
         rows,
         corrections,
+        signedSelfies,
       });
       await supabase.from("report_exports").insert({
         requested_by: user?.id,
@@ -220,7 +249,7 @@ export function ReportsPage() {
               <h3 className="text-base font-semibold text-slate-900">Consolidated Project Report</h3>
             </div>
             <p className="mt-2 text-xs text-slate-500">
-              6 sheets: Project Summary, Locum-wise Summary, Daily Attendance, Corrections, GPS Exceptions, and Approval Status.
+              6 sheets: Project Summary, Locum-wise Summary, Daily Attendance (with Lat/Long & Selfie URLs), Corrections, GPS Coordinates Log, and Approval Status.
             </p>
           </div>
           <button type="button" className="thf-btn-success mt-6 w-full" disabled={exporting} onClick={handleExportConsolidated}>

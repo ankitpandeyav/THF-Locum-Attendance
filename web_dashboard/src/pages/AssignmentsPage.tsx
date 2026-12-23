@@ -218,7 +218,7 @@ export function AssignmentsPage() {
               </select>
             </div>
             <div>
-              <label className="thf-label">Village (Geofence Target)</label>
+              <label className="thf-label">Village</label>
               <select className="thf-input" value={form.village_id} onChange={(e) => setForm({ ...form, village_id: e.target.value })}>
                 <option value="">Select village</option>
                 {locations.filter((l) => l.location_type === "village").map((l) => <option key={l.id} value={l.id}>{l.location_name}</option>)}

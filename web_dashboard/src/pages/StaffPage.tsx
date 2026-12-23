@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, Search, Smartphone, Upload } from "lucide-react";
+import { KeyRound, Plus, Search, Smartphone, Trash2, Upload } from "lucide-react";
 import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
 import { Modal } from "@/components/Modal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
-import { parseExcelRows } from "@/services/excelReports";
 import type { LocationNode, Project, StaffProfile } from "@/types/database";
 
 export function StaffPage() {
@@ -20,6 +19,7 @@ export function StaffPage() {
   const [openCreate, setOpenCreate] = useState(false);
   const [resetTarget, setResetTarget] = useState<StaffProfile | null>(null);
   const [deviceTarget, setDeviceTarget] = useState<StaffProfile | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StaffProfile | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [tempPwd, setTempPwd] = useState("");
@@ -156,10 +156,30 @@ export function StaffPage() {
     onError: (err: Error) => setActionErr(err.message),
   });
 
+  const deleteStaffMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("staff").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["staff"] });
+      setActionMsg(`Deleted staff record ${deleteTarget?.locum_id ?? ""}.`);
+      setDeleteTarget(null);
+      setActionErr(null);
+    },
+    onError: (err: Error) =>
+      setActionErr(
+        err.message.includes("foreign key") || err.message.includes("violates")
+          ? "Cannot delete this staff member because historical assignments or attendance exist. Deactivate them instead."
+          : err.message,
+      ),
+  });
+
   async function handleBulkImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const { parseExcelRows } = await import("@/services/excelReports");
       const rows = await parseExcelRows(file);
       let imported = 0;
       for (const r of rows) {
@@ -298,6 +318,14 @@ export function StaffPage() {
                             >
                               {s.account_status === "active" ? "Deactivate" : "Activate"}
                             </button>
+                            <button
+                              type="button"
+                              title="Delete staff"
+                              onClick={() => { setDeleteTarget(s); setActionErr(null); }}
+                              className="rounded-md border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </td>
                       )}
@@ -406,6 +434,22 @@ export function StaffPage() {
             <button type="submit" className="thf-btn-danger" disabled={replaceDeviceMutation.isPending}>Revoke & Allow Re-registration</button>
           </div>
         </form>
+      </Modal>
+
+      {/* Delete Staff Modal */}
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={`Delete Staff — ${deleteTarget?.locum_id}`}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">
+            Are you sure you want to permanently delete <strong>{deleteTarget?.full_name}</strong>? Staff with historical attendance cannot be deleted (deactivate instead).
+          </p>
+          {actionErr && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-medium text-red-700">{actionErr}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="thf-btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button type="button" className="thf-btn-danger" disabled={deleteStaffMutation.isPending} onClick={() => deleteTarget && deleteStaffMutation.mutate(deleteTarget.id)}>
+              {deleteStaffMutation.isPending ? "Deleting…" : "Delete Staff"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

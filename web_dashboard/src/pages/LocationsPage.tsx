@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Upload } from "lucide-react";
+import { Plus, Trash2, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/contexts/AuthContext";
 import { Modal } from "@/components/Modal";
 import { StatusBadge } from "@/components/StatusBadge";
-import { parseExcelRows } from "@/services/excelReports";
 import type { LocationNode, Project } from "@/types/database";
 
 export function LocationsPage() {
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole("super_admin", "admin");
   const qc = useQueryClient();
   const [typeFilter, setTypeFilter] = useState("all");
   const [open, setOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<LocationNode | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -19,9 +22,6 @@ export function LocationsPage() {
     location_type: "village" as LocationNode["location_type"],
     parent_location_id: "",
     project_id: "",
-    latitude: "",
-    longitude: "",
-    geofence_radius_m: "200",
   });
 
   const { data: locations = [], isLoading } = useQuery({
@@ -49,9 +49,6 @@ export function LocationsPage() {
         location_type: form.location_type,
         parent_location_id: form.parent_location_id || null,
         project_id: form.project_id || null,
-        latitude: form.latitude ? Number(form.latitude) : null,
-        longitude: form.longitude ? Number(form.longitude) : null,
-        geofence_radius_m: Number(form.geofence_radius_m) || 200,
       });
       if (error) throw error;
     },
@@ -60,15 +57,35 @@ export function LocationsPage() {
       setOpen(false);
       setErr(null);
       setMsg("Location added successfully.");
-      setForm({ location_code: "", location_name: "", location_type: "village", parent_location_id: "", project_id: "", latitude: "", longitude: "", geofence_radius_m: "200" });
+      setForm({ location_code: "", location_name: "", location_type: "village", parent_location_id: "", project_id: "" });
     },
     onError: (e: Error) => setErr(e.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("locations").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["locations"] });
+      setMsg(`Deleted location ${deleteTarget?.location_name ?? ""}.`);
+      setDeleteTarget(null);
+      setErr(null);
+    },
+    onError: (e: Error) =>
+      setErr(
+        e.message.includes("foreign key") || e.message.includes("violates")
+          ? "Cannot delete this location because child locations or assignments depend on it."
+          : e.message,
+      ),
   });
 
   async function handleBulkImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const { parseExcelRows } = await import("@/services/excelReports");
       const rows = await parseExcelRows(file);
       let ok = 0;
       for (const r of rows) {
@@ -77,9 +94,6 @@ export function LocationsPage() {
           location_code: r.location_code.toUpperCase(),
           location_name: r.location_name,
           location_type: r.location_type.toLowerCase(),
-          latitude: r.latitude ? Number(r.latitude) : null,
-          longitude: r.longitude ? Number(r.longitude) : null,
-          geofence_radius_m: r.geofence_radius_m ? Number(r.geofence_radius_m) : 200,
         });
         if (!error) ok += 1;
       }
@@ -97,26 +111,28 @@ export function LocationsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Locations & Geofences</h1>
-          <p className="text-sm text-slate-500">State → District → Block → Village hierarchy (default 200 m radius)</p>
+          <h1 className="text-2xl font-bold text-slate-900">Locations</h1>
+          <p className="text-sm text-slate-500">State → District → Block → Village hierarchy (GPS coordinates are auto-captured during Locum attendance)</p>
         </div>
-        <div className="flex gap-2">
-          <label className="thf-btn-secondary cursor-pointer">
-            <Upload className="h-4 w-4" />
-            Import Excel
-            <input type="file" accept=".xlsx" className="hidden" onChange={handleBulkImport} />
-          </label>
-          <button type="button" className="thf-btn-primary" onClick={() => setOpen(true)}>
-            <Plus className="h-4 w-4" />
-            Add Location
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex gap-2">
+            <label className="thf-btn-secondary cursor-pointer">
+              <Upload className="h-4 w-4" />
+              Import Excel
+              <input type="file" accept=".xlsx" className="hidden" onChange={handleBulkImport} />
+            </label>
+            <button type="button" className="thf-btn-primary" onClick={() => { setOpen(true); setErr(null); }}>
+              <Plus className="h-4 w-4" />
+              Add Location
+            </button>
+          </div>
+        )}
       </div>
 
       {msg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800">{msg}</div>}
-      {err && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{err}</div>}
+      {err && !open && !deleteTarget && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">{err}</div>}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {["all", "state", "district", "block", "village"].map((t) => (
           <button
             key={t}
@@ -139,30 +155,42 @@ export function LocationsPage() {
                 <th className="thf-th">Code</th>
                 <th className="thf-th">Name</th>
                 <th className="thf-th">Type</th>
-                <th className="thf-th">Coordinates</th>
-                <th className="thf-th">Radius (m)</th>
+                <th className="thf-th">Parent</th>
                 <th className="thf-th">Status</th>
+                {isAdmin && <th className="thf-th">Actions</th>}
               </tr>
             </thead>
             <tbody>
-              {filtered.map((loc) => (
-                <tr key={loc.id} className="hover:bg-slate-50">
-                  <td className="thf-td font-mono text-xs font-semibold text-thf-blue">{loc.location_code}</td>
-                  <td className="thf-td font-medium text-slate-900">{loc.location_name}</td>
-                  <td className="thf-td capitalize">{loc.location_type}</td>
-                  <td className="thf-td font-mono text-xs">
-                    {loc.latitude != null && loc.longitude != null ? `${loc.latitude}, ${loc.longitude}` : "—"}
-                  </td>
-                  <td className="thf-td">{loc.geofence_radius_m} m</td>
-                  <td className="thf-td"><StatusBadge status={loc.is_active ? "active" : "inactive"} /></td>
-                </tr>
-              ))}
+              {filtered.map((loc) => {
+                const parent = locations.find((p) => p.id === loc.parent_location_id);
+                return (
+                  <tr key={loc.id} className="hover:bg-slate-50">
+                    <td className="thf-td font-mono text-xs font-semibold text-thf-blue">{loc.location_code}</td>
+                    <td className="thf-td font-medium text-slate-900">{loc.location_name}</td>
+                    <td className="thf-td capitalize">{loc.location_type}</td>
+                    <td className="thf-td text-xs">{parent?.location_name ?? "—"}</td>
+                    <td className="thf-td"><StatusBadge status={loc.is_active ? "active" : "inactive"} /></td>
+                    {isAdmin && (
+                      <td className="thf-td">
+                        <button
+                          type="button"
+                          title="Delete location"
+                          onClick={() => { setDeleteTarget(loc); setErr(null); }}
+                          className="rounded-md border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Add Location">
+      <Modal open={open} onClose={() => setOpen(false)} title="Add Location" subtitle="No latitude/longitude required — GPS is auto-captured when staff mark attendance.">
         <form onSubmit={(e) => { e.preventDefault(); setErr(null); createMutation.mutate(); }} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -196,18 +224,6 @@ export function LocationsPage() {
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}
               </select>
             </div>
-            <div>
-              <label className="thf-label">Latitude</label>
-              <input type="number" step="0.0000001" className="thf-input" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
-            </div>
-            <div>
-              <label className="thf-label">Longitude</label>
-              <input type="number" step="0.0000001" className="thf-input" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} />
-            </div>
-            <div>
-              <label className="thf-label">Geofence Radius (m)</label>
-              <input type="number" min={25} max={5000} className="thf-input" value={form.geofence_radius_m} onChange={(e) => setForm({ ...form, geofence_radius_m: e.target.value })} />
-            </div>
           </div>
           {err && <p className="text-xs font-medium text-red-600">{err}</p>}
           <div className="flex justify-end gap-2">
@@ -215,6 +231,21 @@ export function LocationsPage() {
             <button type="submit" className="thf-btn-primary" disabled={createMutation.isPending}>Save Location</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title={`Delete Location — ${deleteTarget?.location_code}`}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">
+            Are you sure you want to permanently delete <strong>{deleteTarget?.location_name}</strong>?
+          </p>
+          {err && <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs font-medium text-red-700">{err}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="thf-btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button type="button" className="thf-btn-danger" disabled={deleteMutation.isPending} onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}>
+              {deleteMutation.isPending ? "Deleting…" : "Delete Location"}
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

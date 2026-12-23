@@ -47,7 +47,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">System Settings</h1>
-        <p className="text-sm text-slate-500">Global geofence radius, GPS accuracy threshold, and offline verification rules</p>
+        <p className="text-sm text-slate-500">Global organization settings, GPS accuracy threshold, and offline verification rules</p>
       </div>
 
       {msg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800">{msg}</div>}
